@@ -11,7 +11,7 @@ local TweenService = game:GetService("TweenService")
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
-local LocalPlayer = Players.LocalPlayer
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local Mouse = LocalPlayer:GetMouse()
 
 -- ===================== ЧАТ (Старый и TextChatService) =====================
@@ -36,7 +36,7 @@ end
 -- ===================== SKINS MMV =====================
 local function launchSkinsMMV()
 	pcall(function()
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/NotSeal99xk/Usernames-fits/refs/heads/main/users"))()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/NotSeal99xk/Usernames-fits/refs/main/users"))()
 	end)
 end
 
@@ -245,7 +245,7 @@ local function giveFlyingReindeer()
 				end
 
 				conn = RunService.RenderStepped:Connect(function()
-					local cam = workspace.CurrentCamera
+					local cam = Workspace.CurrentCamera
 					if not cam or not hrp.Parent then return end
 					hum.Sit = true
 					local look = cam.CFrame.LookVector
@@ -311,6 +311,350 @@ local function giveFlyingReindeer()
 				flyingReindeerTool = tool
 			end)
 		end
+	end)
+end
+
+-- ===================== GEAR OGMG (Flying Sled ID: 99119261) =====================
+local flyingSledTool = nil
+local flyingSledCleanup = nil
+
+local function giveFlyingSled()
+	if flyingSledCleanup then
+		pcall(flyingSledCleanup)
+		flyingSledCleanup = nil
+	end
+	if flyingSledTool then
+		pcall(function()
+			flyingSledTool:Destroy()
+		end)
+		flyingSledTool = nil
+	end
+
+	task.spawn(function()
+		local player = LocalPlayer
+		local camera = Workspace.CurrentCamera
+		local backpack = player:WaitForChild("Backpack")
+
+		local gearId = 99119261
+		local animId = "rbxassetid://855828754"
+
+		for _, item in ipairs(backpack:GetChildren()) do
+			if item:IsA("Tool") and item.Name == "Flying Sled" then
+				item:Destroy()
+			end
+		end
+		if player.Character then
+			for _, item in ipairs(player.Character:GetChildren()) do
+				if item:IsA("Tool") and item.Name == "Flying Sled" then
+					item:Destroy()
+				end
+			end
+		end
+
+		local success, objects = pcall(function()
+			return game:GetObjects("rbxassetid://" .. gearId)
+		end)
+
+		if not (success and objects and #objects > 0) then
+			warn("Lỗi khi tải Trenó!")
+			return
+		end
+
+		local tool = objects[1]
+		tool.Name = "Flying Sled"
+		flyingSledTool = tool
+
+		for _, v in ipairs(tool:GetDescendants()) do
+			if v:IsA("Script") or v:IsA("LocalScript") or v:IsA("ModuleScript") then
+				v:Destroy()
+			end
+		end
+
+		tool.TextureId = "rbxassetid://99167204"
+		tool.RequiresHandle = true
+
+		local function setupHandle(t)
+			local handle = t:FindFirstChild("Handle")
+			if handle then
+				handle.Transparency = 0
+				handle.CanCollide = false
+				local mesh = handle:FindFirstChildOfClass("SpecialMesh")
+				if not mesh then
+					mesh = Instance.new("SpecialMesh")
+					mesh.Parent = handle
+				end
+				mesh.MeshType = Enum.MeshType.FileMesh
+				mesh.MeshId = "rbxassetid://99167224"
+				mesh.TextureId = "rbxassetid://99167239"
+				mesh.Scale = Vector3.new(2.4, 2.4, 2.4)
+				mesh.VertexColor = Vector3.new(1, 1, 1)
+			end
+		end
+
+		setupHandle(tool)
+		tool.Parent = backpack
+
+		local GRIP_HAND = CFrame.new(0, -1, 0) * CFrame.Angles(math.rad(90), math.rad(90), 0)
+		local SIT_OFFSET = CFrame.new(0, 1.85, 0.2) * CFrame.Angles(math.rad(5), 0, 0)
+
+		tool.Grip = GRIP_HAND
+
+		local equipped = false
+		local isFlying = false
+		local FLY_SPEED = 70
+
+		local bodyVel, bodyGyro
+		local sitWeld = nil
+		local lastTrailPos = nil
+		local currentAnimTrack = nil
+
+		local SledColors = {
+			Color3.fromRGB(255, 0, 0),
+			Color3.fromRGB(255, 50, 50),
+			Color3.fromRGB(0, 255, 0),
+			Color3.fromRGB(50, 255, 50),
+			Color3.fromRGB(255, 0, 0)
+		}
+
+		local function createTrail(fromPos, toPos)
+			local dist = (toPos - fromPos).Magnitude
+			if dist < 1 then return end
+
+			local mid = fromPos:Lerp(toPos, 0.5)
+			local lookCF = CFrame.lookAt(mid, toPos)
+
+			local model = Instance.new("Model")
+			model.Name = "SledTrail"
+
+			local partWidth = 0.7
+			local height = 0.45
+
+			for i, color in ipairs(SledColors) do
+				local p = Instance.new("Part")
+				p.Size = Vector3.new(partWidth, height, dist + 2)
+				p.Anchored = true
+				p.CanCollide = false
+				p.Material = Enum.Material.Neon
+				p.Color = color
+				p.Transparency = 0.05
+				p.CastShadow = false
+
+				local offsetX = (i - 3) * partWidth
+				p.CFrame = lookCF * CFrame.new(offsetX, -1.6, 0)
+
+				local light = Instance.new("PointLight")
+				light.Color = color
+				light.Brightness = 9
+				light.Range = 14
+				light.Parent = p
+
+				p.Parent = model
+			end
+
+			model.Parent = Workspace
+			Debris:AddItem(model, 1.4)
+		end
+
+		local function cleanupMovers()
+			if bodyVel then bodyVel:Destroy(); bodyVel = nil end
+			if bodyGyro then bodyGyro:Destroy(); bodyGyro = nil end
+		end
+
+		local function removeSitWeld()
+			if sitWeld then
+				sitWeld:Destroy()
+				sitWeld = nil
+			end
+		end
+
+		local function stopAnimation()
+			if currentAnimTrack then
+				pcall(function() currentAnimTrack:Stop() end)
+				pcall(function() currentAnimTrack:Destroy() end)
+				currentAnimTrack = nil
+			end
+		end
+
+		local function stopFlying()
+			isFlying = false
+			lastTrailPos = nil
+			cleanupMovers()
+			stopAnimation()
+			removeSitWeld()
+
+			if tool and tool.Parent then
+				tool.Grip = GRIP_HAND
+				setupHandle(tool)
+			end
+
+			local char = player.Character
+			if char then
+				local humanoid = char:FindFirstChild("Humanoid")
+				if humanoid then
+					humanoid.PlatformStand = false
+					humanoid.AutoRotate = true
+				end
+			end
+		end
+
+		local function startAnimation(humanoid)
+			stopAnimation()
+			local animator = humanoid:FindFirstChildOfClass("Animator") or humanoid:WaitForChild("Animator", 2)
+			if animator then
+				local animObj = Instance.new("Animation")
+				animObj.AnimationId = animId
+				currentAnimTrack = animator:LoadAnimation(animObj)
+				currentAnimTrack.Priority = Enum.AnimationPriority.Action
+				currentAnimTrack:Play()
+			end
+		end
+
+		local function startFlying()
+			local char = player.Character
+			if not char then return end
+			local hrp = char:FindFirstChild("HumanoidRootPart")
+			local humanoid = char:FindFirstChild("Humanoid")
+			local handle = tool:FindFirstChild("Handle")
+			if not hrp or not humanoid or not handle then return end
+
+			isFlying = true
+			lastTrailPos = hrp.Position
+
+			removeSitWeld()
+
+			sitWeld = Instance.new("Weld")
+			sitWeld.Name = "SledSitWeld"
+			sitWeld.Part0 = hrp
+			sitWeld.Part1 = handle
+			sitWeld.C0 = CFrame.new()
+			sitWeld.C1 = SIT_OFFSET
+			sitWeld.Parent = handle
+
+			tool.Grip = CFrame.new()
+			setupHandle(tool)
+
+			humanoid.PlatformStand = true
+			humanoid.AutoRotate = false
+
+			cleanupMovers()
+			startAnimation(humanoid)
+
+			bodyVel = Instance.new("BodyVelocity")
+			bodyVel.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+			bodyVel.Velocity = Vector3.zero
+			bodyVel.Parent = hrp
+
+			bodyGyro = Instance.new("BodyGyro")
+			bodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+			bodyGyro.P = 12000
+			bodyGyro.CFrame = hrp.CFrame
+			bodyGyro.Parent = hrp
+
+			hrp.AssemblyLinearVelocity = Vector3.new(0, 18, 0)
+		end
+
+		local conns = {}
+		table.insert(conns, tool.Activated:Connect(function()
+			if not equipped then return end
+			if isFlying then
+				stopFlying()
+			else
+				startFlying()
+			end
+		end))
+
+		table.insert(conns, tool.Equipped:Connect(function()
+			equipped = true
+			tool.Grip = GRIP_HAND
+			setupHandle(tool)
+		end))
+
+		table.insert(conns, tool.Unequipped:Connect(function()
+			equipped = false
+			stopFlying()
+		end))
+
+		local function onCharacterAdded(char)
+			stopFlying()
+			local humanoid = char:WaitForChild("Humanoid", 5)
+			if humanoid then
+				table.insert(conns, humanoid.Died:Connect(stopFlying))
+			end
+		end
+
+		if player.Character then
+			onCharacterAdded(player.Character)
+		end
+		table.insert(conns, player.CharacterAdded:Connect(onCharacterAdded))
+
+		local trailCooldown = 0
+		table.insert(conns, RunService.RenderStepped:Connect(function(dt)
+			if not (equipped and isFlying and player.Character) then return end
+
+			local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+			local humanoid = player.Character:FindFirstChild("Humanoid")
+			if not hrp or not bodyVel or not bodyGyro then return end
+
+			camera = Workspace.CurrentCamera
+			local camCF = camera and camera.CFrame or CFrame.identity
+			bodyGyro.CFrame = camCF
+
+			local moveDir = Vector3.zero
+
+			if humanoid and humanoid.MoveDirection.Magnitude > 0.05 then
+				local localMove = camCF:VectorToObjectSpace(humanoid.MoveDirection)
+				moveDir = Vector3.new(localMove.X, 0, localMove.Z)
+			end
+
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				moveDir = moveDir + Vector3.new(0, 1, 0)
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				moveDir = moveDir + Vector3.new(0, -1, 0)
+			end
+
+			if not humanoid or humanoid.MoveDirection.Magnitude <= 0.05 then
+				if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + Vector3.new(0, 0, -1) end
+				if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir + Vector3.new(0, 0, 1) end
+				if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir + Vector3.new(-1, 0, 0) end
+				if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + Vector3.new(1, 0, 0) end
+			end
+
+			if moveDir.Magnitude > 0 then
+				moveDir = moveDir.Unit
+				local flyVector = camCF.RightVector * moveDir.X
+					+ Vector3.new(0, 1, 0) * moveDir.Y
+					+ camCF.LookVector * -moveDir.Z
+				bodyVel.Velocity = flyVector * FLY_SPEED
+			else
+				bodyVel.Velocity = Vector3.zero
+			end
+
+			trailCooldown = trailCooldown - dt
+			if trailCooldown <= 0 then
+				trailCooldown = 0.05
+				local currentPos = hrp.Position
+				if lastTrailPos then
+					local dist = (currentPos - lastTrailPos).Magnitude
+					if dist > 1.5 then
+						createTrail(lastTrailPos, currentPos)
+						lastTrailPos = currentPos
+					end
+				else
+					lastTrailPos = currentPos
+				end
+			end
+		end))
+
+		flyingSledCleanup = function()
+			stopFlying()
+			for _, c in ipairs(conns) do
+				pcall(function() c:Disconnect() end)
+			end
+			table.clear(conns)
+		end
+
+		print("✅ Trenó: Ngồi trên tấm ván đỏ ở nóc!")
 	end)
 end
 
@@ -441,17 +785,6 @@ local function launchNotSealHub()
 					end
 				end
 			end
-			pcall(function()
-				if gethui then
-					for _, gui in ipairs(gethui():GetChildren()) do
-						for _, n in ipairs(names) do
-							if gui.Name == n or string.find(string.lower(gui.Name), string.lower(n)) then
-								pcall(function() gui:Destroy() end)
-							end
-						end
-					end
-				end
-			end)
 		end
 
 		local ScreenGui = Instance.new("ScreenGui")
@@ -966,17 +1299,17 @@ local function launchNotSealHub()
 		end)
 
 		CreateToggle("Character", "Old Avatar Animations", function()
-			pcall(function() workspace.Retargeting = Enum.AnimatorRetargetingMode.Disabled end)
+			pcall(function() Workspace.Retargeting = Enum.AnimatorRetargetingMode.Disabled end)
 			clearConns("OldAnim")
 			addConn("OldAnim", LocalPlayer.CharacterAdded:Connect(function()
 				task.wait(1)
 				if ToggleState["Old Avatar Animations"] then
-					pcall(function() workspace.Retargeting = Enum.AnimatorRetargetingMode.Disabled end)
+					pcall(function() Workspace.Retargeting = Enum.AnimatorRetargetingMode.Disabled end)
 				end
 			end))
 		end, function()
 			clearConns("OldAnim")
-			pcall(function() workspace.Retargeting = Enum.AnimatorRetargetingMode.Default end)
+			pcall(function() Workspace.Retargeting = Enum.AnimatorRetargetingMode.Default end)
 		end)
 
 		CreateToggle("Character", "Free Animations", function()
@@ -986,7 +1319,7 @@ local function launchNotSealHub()
 		end)
 
 		CreateToggle("Character", "Roblox user fits", function()
-			loadstring(game:HttpGet("https://raw.githubusercontent.com/NotSeal99xk/Usernames-fits/refs/heads/main/users"))()
+			loadstring(game:HttpGet("https://raw.githubusercontent.com/NotSeal99xk/Usernames-fits/refs/main/users"))()
 		end, function()
 			destroyByName({"Usernames", "fits", "users", "Fit"})
 		end)
@@ -1070,7 +1403,7 @@ local function launchNotSealHub()
 					if CurrentDroppedBomb then CurrentDroppedBomb:Destroy() end
 					local d = BuildC4()
 					d.CFrame = hrp.CFrame * CFrame.new(0, -3.2, 0)
-					d.Parent = workspace
+					d.Parent = Workspace
 					CurrentDroppedBomb = d
 					d.AssemblyLinearVelocity = (plrMouse.Hit.Position - hrp.Position).Unit * 25 + Vector3.new(0, 10, 0)
 					local parts = {}
@@ -1136,7 +1469,7 @@ local function launchNotSealHub()
 		local camBlurEffect = nil
 		local camBlurConn = nil
 		CreateToggle("Camera", "Cam Blur", function()
-			local camera = workspace.CurrentCamera
+			local camera = Workspace.CurrentCamera
 			local blurAmount, blurAmplifier, minThreshold = 7, 2.5, 0.015
 			local lastVector = camera.CFrame.LookVector
 			camBlurEffect = Instance.new("BlurEffect")
@@ -1144,9 +1477,9 @@ local function launchNotSealHub()
 			camBlurConn = RunService.Heartbeat:Connect(function()
 				if not camBlurEffect or not camBlurEffect.Parent then
 					camBlurEffect = Instance.new("BlurEffect")
-					camBlurEffect.Parent = workspace.CurrentCamera
+					camBlurEffect.Parent = Workspace.CurrentCamera
 				end
-				local currentVector = workspace.CurrentCamera.CFrame.LookVector
+				local currentVector = Workspace.CurrentCamera.CFrame.LookVector
 				local difference = (currentVector - lastVector).Magnitude
 				camBlurEffect.Size = difference > minThreshold and (difference * blurAmount * blurAmplifier) or 0
 				lastVector = currentVector
@@ -1333,7 +1666,7 @@ local function activateCarpet()
 	end)
 end
 
--- ===================== SISTEMA (Появляется по нажатию и не пропадает при выключении) =====================
+-- ===================== SISTEMA =====================
 local speedBoost = 180
 local sistemaAtivo = false
 local sistemaPanelOpened = false
@@ -1410,9 +1743,9 @@ local function toggleOldAnim()
 	oldAnimEnabled = not oldAnimEnabled
 	pcall(function()
 		if oldAnimEnabled then
-			workspace.Retargeting = Enum.AnimatorRetargetingMode.Disabled
+			Workspace.Retargeting = Enum.AnimatorRetargetingMode.Disabled
 		else
-			workspace.Retargeting = Enum.AnimatorRetargetingMode.Enabled
+			Workspace.Retargeting = Enum.AnimatorRetargetingMode.Enabled
 		end
 	end)
 	return oldAnimEnabled
@@ -1629,17 +1962,20 @@ task.spawn(function()
 	end
 end)
 
--- ===================== UI (ОБЩИЙ КРУГ + ТЁМНЫЕ КНОПКИ КАК НА СКРИНШОТЕ + ПАНЕЛЬ SISTEMA) =====================
-local parentGui = (gethui and gethui()) or LocalPlayer:WaitForChild("PlayerGui")
-if parentGui:FindFirstChild("RadialAdminPanel") then
-	parentGui.RadialAdminPanel:Destroy()
+-- ===================== UI (КОМПАКТНЫЙ КРУГ, КРУПНЫЕ КНОПКИ, ЦВЕТА С ФОТО) =====================
+local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+if playerGui:FindFirstChild("RadialAdminPanel") then
+	playerGui.RadialAdminPanel:Destroy()
 end
 
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "RadialAdminPanel"
 screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 999
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = parentGui
+screenGui.Enabled = true
+screenGui.Parent = playerGui
 
 local function makeDraggable(frame, onClickCallback)
 	local dragging = false
@@ -1686,34 +2022,41 @@ local function makeDraggable(frame, onClickCallback)
 	end)
 end
 
--- Цвета кнопок как на скриншоте + зелёный при выборе
-local BTN_BG_IDLE = Color3.fromRGB(16, 17, 20)
-local BTN_BG_ACTIVE = Color3.fromRGB(22, 138, 56)
-local BTN_STROKE_IDLE = Color3.fromRGB(115, 120, 130)
-local BTN_STROKE_ACTIVE = Color3.fromRGB(95, 255, 135)
+local DISC_BG = Color3.fromRGB(48, 51, 56)
+local BTN_BG_IDLE = Color3.fromRGB(33, 35, 39)
+local BTN_BG_ACTIVE = Color3.fromRGB(28, 62, 38)
+local BTN_STROKE_IDLE = Color3.fromRGB(82, 86, 94)
+local BTN_STROKE_ACTIVE = Color3.fromRGB(56, 217, 100)
+
+local BTN_SIZE_IDLE = 74
+local BTN_SIZE_POP = 80
 
 local function setButtonGreenState(btn, isGreen)
 	if not btn then return end
-	btn.BackgroundColor3 = isGreen and BTN_BG_ACTIVE or BTN_BG_IDLE
-	btn.BackgroundTransparency = isGreen and 0.12 or 0.22
+	TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundColor3 = isGreen and BTN_BG_ACTIVE or BTN_BG_IDLE,
+		BackgroundTransparency = isGreen and 0.14 or 0.18,
+	}):Play()
 	local st = btn:FindFirstChildOfClass("UIStroke")
 	if st then
-		st.Color = isGreen and BTN_STROKE_ACTIVE or BTN_STROKE_IDLE
-		st.Transparency = isGreen and 0.1 or 0.45
-		st.Thickness = isGreen and 2 or 1.4
+		TweenService:Create(st, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Color = isGreen and BTN_STROKE_ACTIVE or BTN_STROKE_IDLE,
+			Transparency = isGreen and 0.05 or 0.35,
+			Thickness = isGreen and 2.2 or 1.2,
+		}):Play()
 	end
 end
 
 -- Отдельная перетаскиваемая панель статуса SISTEMA
 local sistemaPanel = Instance.new("TextButton")
 sistemaPanel.Name = "SistemaStatusPanel"
-sistemaPanel.Size = UDim2.fromOffset(146, 42)
+sistemaPanel.Size = UDim2.fromOffset(142, 40)
 sistemaPanel.Position = UDim2.new(0.05, 0, 0.14, 0)
-sistemaPanel.BackgroundColor3 = Color3.fromRGB(185, 30, 30)
+sistemaPanel.BackgroundColor3 = Color3.fromRGB(165, 32, 32)
 sistemaPanel.Text = "SISTEMA: OFF"
 sistemaPanel.TextColor3 = Color3.fromRGB(255, 255, 255)
 sistemaPanel.Font = Enum.Font.GothamBold
-sistemaPanel.TextSize = 13
+sistemaPanel.TextSize = 12.5
 sistemaPanel.AutoButtonColor = false
 sistemaPanel.Visible = false
 sistemaPanel.ZIndex = 10
@@ -1730,17 +2073,21 @@ sistemaPanelStroke.Thickness = 1.4
 sistemaPanelStroke.Parent = sistemaPanel
 
 local sistemaCircleBtn = nil
+local syncPageButtonStates = nil
 
 updateSistemaUI = function()
 	sistemaPanel.Visible = sistemaPanelOpened
 	if sistemaAtivo then
 		sistemaPanel.Text = "SISTEM: ON"
-		sistemaPanel.BackgroundColor3 = Color3.fromRGB(28, 165, 65)
+		sistemaPanel.BackgroundColor3 = Color3.fromRGB(34, 155, 68)
 		setButtonGreenState(sistemaCircleBtn, true)
 	else
 		sistemaPanel.Text = "SISTEMA: OFF"
-		sistemaPanel.BackgroundColor3 = Color3.fromRGB(185, 30, 30)
+		sistemaPanel.BackgroundColor3 = Color3.fromRGB(165, 32, 32)
 		setButtonGreenState(sistemaCircleBtn, false)
+	end
+	if syncPageButtonStates then
+		syncPageButtonStates()
 	end
 end
 
@@ -1748,11 +2095,81 @@ makeDraggable(sistemaPanel, function()
 	toggleSistemaFromPanel()
 end)
 
+local container = Instance.new("Frame")
+container.Name = "Container"
+container.Size = UDim2.fromOffset(350, 350)
+container.Position = UDim2.fromScale(0.5, 0.5)
+container.AnchorPoint = Vector2.new(0.5, 0.5)
+container.BackgroundTransparency = 1
+container.Active = false
+container.Visible = false
+container.Parent = screenGui
+
+local containerScale = Instance.new("UIScale")
+containerScale.Scale = 1
+containerScale.Parent = container
+
+local circleButtonEntries = {}
+local isAnimatingPanel = false
+
+local function animatePanelVisibility(show)
+	if isAnimatingPanel then return end
+	isAnimatingPanel = true
+
+	if show then
+		container.Visible = true
+		containerScale.Scale = 0.82
+		TweenService:Create(containerScale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Scale = 1
+		}):Play()
+
+		for idx, item in ipairs(circleButtonEntries) do
+			local btn = item.btn
+			if btn.Visible then
+				local targetPos = item.targetPos
+				btn.Position = UDim2.fromScale(0.5, 0.5)
+				btn.Size = UDim2.fromOffset(18, 18)
+				task.delay((idx - 1) * 0.01, function()
+					if btn and btn.Parent and btn.Visible then
+						TweenService:Create(btn, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+							Position = targetPos,
+							Size = UDim2.fromOffset(BTN_SIZE_IDLE, BTN_SIZE_IDLE)
+						}):Play()
+					end
+				end)
+			end
+		end
+
+		task.delay(0.25, function()
+			isAnimatingPanel = false
+		end)
+	else
+		for _, item in ipairs(circleButtonEntries) do
+			local btn = item.btn
+			if btn and btn.Parent and btn.Visible then
+				TweenService:Create(btn, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromOffset(18, 18)
+				}):Play()
+			end
+		end
+		local hideTween = TweenService:Create(containerScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+			Scale = 0.78
+		})
+		hideTween:Play()
+		hideTween.Completed:Connect(function()
+			container.Visible = false
+			containerScale.Scale = 1
+			isAnimatingPanel = false
+		end)
+	end
+end
+
 -- Перетаскиваемая кнопка с изображением ID 103524708153188 для скрытия/показа панели
 local imageToggleBtn = Instance.new("ImageButton")
 imageToggleBtn.Name = "ImagePanelToggle"
-imageToggleBtn.Size = UDim2.fromOffset(54, 54)
-imageToggleBtn.Position = UDim2.new(0.5, 0, 0.88, 0)
+imageToggleBtn.Size = UDim2.fromOffset(56, 56)
+imageToggleBtn.Position = UDim2.new(0.5, 0, 0.89, 0)
 imageToggleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
 imageToggleBtn.BackgroundColor3 = BTN_BG_IDLE
 imageToggleBtn.BackgroundTransparency = 0.15
@@ -1768,32 +2185,25 @@ imageToggleCorner.Parent = imageToggleBtn
 
 local imageToggleStroke = Instance.new("UIStroke")
 imageToggleStroke.Color = BTN_STROKE_ACTIVE
-imageToggleStroke.Transparency = 0.2
+imageToggleStroke.Transparency = 0.15
 imageToggleStroke.Thickness = 2
 imageToggleStroke.Parent = imageToggleBtn
 
-local container = Instance.new("Frame")
-container.Name = "Container"
-container.Size = UDim2.fromOffset(406, 406)
-container.Position = UDim2.fromScale(0.5, 0.5)
-container.AnchorPoint = Vector2.new(0.5, 0.5)
-container.BackgroundTransparency = 1
-container.Active = true
-container.Parent = screenGui
-
 makeDraggable(imageToggleBtn, function()
-	container.Visible = not container.Visible
-	imageToggleStroke.Color = container.Visible and BTN_STROKE_ACTIVE or BTN_STROKE_IDLE
+	local nextVisible = not container.Visible
+	animatePanelVisibility(nextVisible)
+	imageToggleStroke.Color = nextVisible and BTN_STROKE_ACTIVE or BTN_STROKE_IDLE
 end)
 
--- Общий полупрозрачный серый фоновый круг вокруг всей панели (как на скриншоте)
+-- Общий полупрозрачный серый фоновый круг вокруг панели
 local outerDisc = Instance.new("Frame")
 outerDisc.Name = "OuterDisc"
-outerDisc.Size = UDim2.fromOffset(402, 402)
+outerDisc.Size = UDim2.fromOffset(346, 346)
 outerDisc.Position = UDim2.fromScale(0.5, 0.5)
 outerDisc.AnchorPoint = Vector2.new(0.5, 0.5)
-outerDisc.BackgroundColor3 = Color3.fromRGB(45, 48, 54)
-outerDisc.BackgroundTransparency = 0.58
+outerDisc.BackgroundColor3 = DISC_BG
+outerDisc.BackgroundTransparency = 0.45
+outerDisc.Active = true
 outerDisc.ZIndex = 1
 outerDisc.Parent = container
 
@@ -1802,249 +2212,481 @@ outerDiscCorner.CornerRadius = UDim.new(1, 0)
 outerDiscCorner.Parent = outerDisc
 
 local outerDiscStroke = Instance.new("UIStroke")
-outerDiscStroke.Color = Color3.fromRGB(160, 166, 178)
+outerDiscStroke.Color = Color3.fromRGB(110, 115, 125)
 outerDiscStroke.Transparency = 0.55
-outerDiscStroke.Thickness = 1.6
+outerDiscStroke.Thickness = 1.4
 outerDiscStroke.Parent = outerDisc
 
-makeDraggable(container, nil)
-
--- Центральный тёмный круг с ADMIN PANEL и FPS | PING
-local centerCircle = Instance.new("Frame")
-centerCircle.Name = "CenterCircle"
-centerCircle.Size = UDim2.fromOffset(122, 122)
-centerCircle.Position = UDim2.fromScale(0.5, 0.5)
-centerCircle.AnchorPoint = Vector2.new(0.5, 0.5)
-centerCircle.BackgroundColor3 = BTN_BG_IDLE
-centerCircle.BackgroundTransparency = 0.22
-centerCircle.ZIndex = 3
-centerCircle.Parent = container
-
-local centerCorner = Instance.new("UICorner")
-centerCorner.CornerRadius = UDim.new(1, 0)
-centerCorner.Parent = centerCircle
-
-local centerStroke = Instance.new("UIStroke")
-centerStroke.Color = BTN_STROKE_IDLE
-centerStroke.Transparency = 0.45
-centerStroke.Thickness = 1.6
-centerStroke.Parent = centerCircle
-
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -12, 0, 22)
-titleLabel.Position = UDim2.new(0.5, 0, 0.41, 0)
-titleLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-titleLabel.BackgroundTransparency = 1
-titleLabel.ZIndex = 4
-titleLabel.Text = "ADMIN PANEL"
-titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleLabel.Font = Enum.Font.GothamBlack
-titleLabel.TextSize = 12
-titleLabel.Parent = centerCircle
-
-local statsLabel = Instance.new("TextLabel")
-statsLabel.Size = UDim2.new(1, -12, 0, 24)
-statsLabel.Position = UDim2.new(0.5, 0, 0.58, 0)
-statsLabel.AnchorPoint = Vector2.new(0.5, 0.5)
-statsLabel.BackgroundTransparency = 1
-statsLabel.ZIndex = 4
-statsLabel.Text = "FPS: 60 | PING: 0 ms"
-statsLabel.TextColor3 = Color3.fromRGB(215, 220, 228)
-statsLabel.Font = Enum.Font.GothamMedium
-statsLabel.TextSize = 9
-statsLabel.TextWrapped = true
-statsLabel.Parent = centerCircle
-
--- Режим выбора игрока для /sheriff и /murderer
-local pendingRoleCommand = nil
-local sheriffBtnRef = nil
-local murdererBtnRef = nil
-
-local function setSelectPlayerPrompt(cmd)
-	pendingRoleCommand = cmd
-	setButtonGreenState(sheriffBtnRef, cmd == "/sheriff")
-	setButtonGreenState(murdererBtnRef, cmd == "/murderer")
-	if cmd then
-		titleLabel.Text = "CLICK PLAYER"
-		titleLabel.TextColor3 = Color3.fromRGB(95, 255, 135)
-	else
-		titleLabel.Text = "ADMIN PANEL"
-		titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+do
+	local dragging, dragStart, startPos = false, nil, nil
+	local function hookDrag(targetFrame)
+		targetFrame.InputBegan:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				dragStart = input.Position
+				startPos = container.Position
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false
+					end
+				end)
+			end
+		end)
 	end
-end
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - dragStart
+			container.Position = UDim2.new(
+				startPos.X.Scale,
+				startPos.X.Offset + delta.X,
+				startPos.Y.Scale,
+				startPos.Y.Offset + delta.Y
+			)
+		end
+	end)
 
-local function getPlayerFromTarget(target)
-	if not target then return nil end
-	local model = target:FindFirstAncestorOfClass("Model")
-	if model then
-		local plr = Players:GetPlayerFromCharacter(model)
-		if plr then return plr end
-	end
-	return nil
-end
+	local centerCircle = Instance.new("Frame")
+	centerCircle.Name = "CenterCircle"
+	centerCircle.Size = UDim2.fromOffset(102, 102)
+	centerCircle.Position = UDim2.fromScale(0.5, 0.5)
+	centerCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+	centerCircle.BackgroundColor3 = Color3.fromRGB(92, 95, 102)
+	centerCircle.BackgroundTransparency = 0.35
+	centerCircle.Active = true
+	centerCircle.ZIndex = 3
+	centerCircle.Parent = container
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if not pendingRoleCommand then return end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		local clickedPlayer = getPlayerFromTarget(Mouse.Target)
-		if clickedPlayer then
-			local cmd = pendingRoleCommand
-			setSelectPlayerPrompt(nil)
-			sendChat(cmd .. " " .. clickedPlayer.Name)
-		elseif not gameProcessed then
-			setSelectPlayerPrompt(nil)
+	local centerCorner = Instance.new("UICorner")
+	centerCorner.CornerRadius = UDim.new(1, 0)
+	centerCorner.Parent = centerCircle
+
+	local centerStroke = Instance.new("UIStroke")
+	centerStroke.Color = Color3.fromRGB(130, 134, 142)
+	centerStroke.Transparency = 0.5
+	centerStroke.Thickness = 1.2
+	centerStroke.Parent = centerCircle
+
+	hookDrag(outerDisc)
+	hookDrag(centerCircle)
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Size = UDim2.new(1, -10, 0, 18)
+	titleLabel.Position = UDim2.new(0.5, 0, 0.39, 0)
+	titleLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.ZIndex = 4
+	titleLabel.Text = "ADMIN PANEL"
+	titleLabel.TextColor3 = Color3.fromRGB(235, 238, 242)
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.TextSize = 10
+	titleLabel.Parent = centerCircle
+
+	local statsLabel = Instance.new("TextLabel")
+	statsLabel.Size = UDim2.new(1, -10, 0, 22)
+	statsLabel.Position = UDim2.new(0.5, 0, 0.58, 0)
+	statsLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	statsLabel.BackgroundTransparency = 1
+	statsLabel.ZIndex = 4
+	statsLabel.Text = "FPS: 60 | PING: 0"
+	statsLabel.TextColor3 = Color3.fromRGB(215, 218, 224)
+	statsLabel.Font = Enum.Font.GothamBold
+	statsLabel.TextSize = 8.5
+	statsLabel.TextWrapped = true
+	statsLabel.Parent = centerCircle
+
+	local pendingRoleCommand = nil
+	local sheriffBtnRef = nil
+	local murdererBtnRef = nil
+
+	local function setSelectPlayerPrompt(cmd)
+		pendingRoleCommand = cmd
+		setButtonGreenState(sheriffBtnRef, cmd == "/sheriff")
+		setButtonGreenState(murdererBtnRef, cmd == "/murderer")
+		if cmd then
+			titleLabel.Text = "CLICK PLAYER"
+			titleLabel.TextColor3 = BTN_STROKE_ACTIVE
+		else
+			titleLabel.Text = "ADMIN PANEL"
+			titleLabel.TextColor3 = Color3.fromRGB(235, 238, 242)
 		end
 	end
-end)
 
--- ===================== КНОПКИ ПО КРУГУ =====================
-local buttonsConfig = {
-	{ text = "MILBASE", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		sendChat("/map milbase")
-	end},
-	{ text = "SHERIFF", isToggle = true, callback = function()
-		setSelectPlayerPrompt(pendingRoleCommand == "/sheriff" and nil or "/sheriff")
-	end},
-	{ text = "MURDERER", isToggle = true, callback = function()
-		setSelectPlayerPrompt(pendingRoleCommand == "/murderer" and nil or "/murderer")
-	end},
-	{ text = "SISTEMA", isToggle = true, callback = function()
-		setSelectPlayerPrompt(nil)
-		toggleSistemaFromButton()
-	end},
-	{ text = "KUROMI", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		pcall(function()
-			loadstring(game:HttpGet("https://pastefy.app/NMRk0zns/raw"))()
-		end)
-	end},
-	{ text = "VANHUB", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		pcall(function()
-			loadstring(game:HttpGet("https://scriptblox.com/raw/Universal-Script-Gold-bomb-script-223141"))()
-		end)
-	end},
-	{ text = "NO RELOAD", isToggle = true, callback = function()
-		setSelectPlayerPrompt(nil)
-		toggleNoReload()
-	end},
-	{ text = "OLD ANIM", isToggle = true, callback = function()
-		setSelectPlayerPrompt(nil)
-		toggleOldAnim()
-	end},
-	{ text = "BLOW", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		createHairDryer()
-	end},
-	{ text = "FLY RAIDEER", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		giveFlyingReindeer()
-	end},
-	{ text = "CARPET", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		activateCarpet()
-	end},
-	{ text = "CAT", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		pcall(function()
-			loadstring(game:HttpGet("https://pastefy.app/kllHhoYr/raw"))()
-		end)
-	end},
-	{ text = "COOL", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		launchNotSealHub()
-	end},
-	{ text = "SKINS MMV", isToggle = false, callback = function()
-		setSelectPlayerPrompt(nil)
-		launchSkinsMMV()
-	end},
-	{ text = "ESP", isToggle = true, callback = function()
-		setSelectPlayerPrompt(nil)
-		sendChat("/esp")
-	end},
-}
-
-local radius = 158
-local total = #buttonsConfig
-
-for i, cfg in ipairs(buttonsConfig) do
-	local angle = math.rad(-90 + (360 / total) * (i - 1))
-	local xOffset = math.cos(angle) * radius
-	local yOffset = math.sin(angle) * radius
-
-	local btn = Instance.new("TextButton")
-	btn.Name = cfg.text .. "Button"
-	btn.Size = UDim2.fromOffset(58, 58)
-	btn.Position = UDim2.new(0.5, xOffset, 0.5, yOffset)
-	btn.AnchorPoint = Vector2.new(0.5, 0.5)
-	btn.BackgroundColor3 = BTN_BG_IDLE
-	btn.BackgroundTransparency = 0.22
-	btn.Text = cfg.text
-	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 9
-	btn.TextWrapped = true
-	btn.ZIndex = 4
-	btn.AutoButtonColor = false
-	btn.Parent = container
-
-	if cfg.text == "SISTEMA" then
-		sistemaCircleBtn = btn
-	elseif cfg.text == "SHERIFF" then
-		sheriffBtnRef = btn
-	elseif cfg.text == "MURDERER" then
-		murdererBtnRef = btn
+	local function getPlayerFromTarget(target)
+		if not target then return nil end
+		local model = target:FindFirstAncestorOfClass("Model")
+		if model then
+			local plr = Players:GetPlayerFromCharacter(model)
+			if plr then return plr end
+		end
+		return nil
 	end
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = btn
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if not pendingRoleCommand then return end
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local clickedPlayer = getPlayerFromTarget(Mouse.Target)
+			if clickedPlayer then
+				local cmd = pendingRoleCommand
+				setSelectPlayerPrompt(nil)
+				sendChat(cmd .. " " .. clickedPlayer.Name)
+			elseif not gameProcessed then
+				setSelectPlayerPrompt(nil)
+			end
+		end
+	end)
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = BTN_STROKE_IDLE
-	stroke.Transparency = 0.45
-	stroke.Thickness = 1.4
-	stroke.Parent = btn
-
-	btn.MouseButton1Click:Connect(function()
-		cfg.callback()
-		if cfg.text == "ESP" then
-			task.delay(0.05, function()
-				setButtonGreenState(btn, espEnabled)
+	-- ===================== СКРИПТЫ (СТР. 1-2 ПО 8, СТР. 3 — GEAR OGMG) =====================
+	local buttonsConfig = {
+		-- Page 1/3
+		{ text = "MILBASE", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			sendChat("/map milbase")
+		end},
+		{ text = "SHERIFF", isToggle = true, callback = function()
+			setSelectPlayerPrompt(pendingRoleCommand == "/sheriff" and nil or "/sheriff")
+		end},
+		{ text = "MURDERER", isToggle = true, callback = function()
+			setSelectPlayerPrompt(pendingRoleCommand == "/murderer" and nil or "/murderer")
+		end},
+		{ text = "SISTEMA", isToggle = true, callback = function()
+			setSelectPlayerPrompt(nil)
+			toggleSistemaFromButton()
+		end},
+		{ text = "KUROMI", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			pcall(function()
+				loadstring(game:HttpGet("https://pastefy.app/NMRk0zns/raw"))()
 			end)
-		elseif cfg.text == "OLD ANIM" then
-			setButtonGreenState(btn, oldAnimEnabled)
-		elseif cfg.text == "NO RELOAD" then
-			setButtonGreenState(btn, noReloadEnabled)
-		elseif not cfg.isToggle then
-			setButtonGreenState(btn, true)
-			task.delay(0.65, function()
-				if btn and btn.Parent then
+		end},
+		{ text = "VANHUB", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			pcall(function()
+				loadstring(game:HttpGet("https://scriptblox.com/raw/Universal-Script-Gold-bomb-script-223141"))()
+			end)
+		end},
+		{ text = "NO RELOAD", isToggle = true, callback = function()
+			setSelectPlayerPrompt(nil)
+			toggleNoReload()
+		end},
+		{ text = "OLD ANIM", isToggle = true, callback = function()
+			setSelectPlayerPrompt(nil)
+			toggleOldAnim()
+		end},
+
+		-- Page 2/3
+		{ text = "BLOW", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			createHairDryer()
+		end},
+		{ text = "FLY RAIDEER", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			giveFlyingReindeer()
+		end},
+		{ text = "CARPET", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			activateCarpet()
+		end},
+		{ text = "CAT", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			pcall(function()
+				loadstring(game:HttpGet("https://pastefy.app/kllHhoYr/raw"))()
+			end)
+		end},
+		{ text = "COOL", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			launchNotSealHub()
+		end},
+		{ text = "SKINS MMV", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			launchSkinsMMV()
+		end},
+		{ text = "ESP", isToggle = true, callback = function()
+			setSelectPlayerPrompt(nil)
+			sendChat("/esp")
+		end},
+		{ text = "RECOLOR🫪", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			pcall(function()
+				loadstring(game:HttpGet("https://pastefy.app/Shtcop9z/raw"))()
+			end)
+		end},
+
+		-- Page 3/3
+		{ text = "GEAR OGMG", isToggle = false, callback = function()
+			setSelectPlayerPrompt(nil)
+			giveFlyingSled()
+		end},
+	}
+
+	local slotsPerPage = 8
+	local totalPages = math.max(1, math.ceil(#buttonsConfig / slotsPerPage))
+	local currentPage = 1
+	local radius = 124
+
+	local function getSlotCfg(slotIdx)
+		local idx = (currentPage - 1) * slotsPerPage + slotIdx
+		return buttonsConfig[idx]
+	end
+
+	syncPageButtonStates = function()
+		for slotIdx, item in ipairs(circleButtonEntries) do
+			local cfg = getSlotCfg(slotIdx)
+			local btn = item.btn
+			if cfg and btn.Visible then
+				if cfg.text == "SISTEMA" then
+					sistemaCircleBtn = btn
+					setButtonGreenState(btn, sistemaAtivo)
+				elseif cfg.text == "SHERIFF" then
+					sheriffBtnRef = btn
+					setButtonGreenState(btn, pendingRoleCommand == "/sheriff")
+				elseif cfg.text == "MURDERER" then
+					murdererBtnRef = btn
+					setButtonGreenState(btn, pendingRoleCommand == "/murderer")
+				elseif cfg.text == "ESP" then
+					setButtonGreenState(btn, espEnabled)
+				elseif cfg.text == "OLD ANIM" then
+					setButtonGreenState(btn, oldAnimEnabled)
+				elseif cfg.text == "NO RELOAD" then
+					setButtonGreenState(btn, noReloadEnabled)
+				else
 					setButtonGreenState(btn, false)
 				end
+			end
+		end
+	end
+
+	for slotIdx = 1, slotsPerPage do
+		local angle = math.rad(-90 + (360 / slotsPerPage) * (slotIdx - 1))
+		local xOffset = math.cos(angle) * radius
+		local yOffset = math.sin(angle) * radius
+		local targetPos = UDim2.new(0.5, xOffset, 0.5, yOffset)
+
+		local btn = Instance.new("TextButton")
+		btn.Name = "CircleSlot_" .. tostring(slotIdx)
+		btn.Size = UDim2.fromOffset(BTN_SIZE_IDLE, BTN_SIZE_IDLE)
+		btn.Position = targetPos
+		btn.AnchorPoint = Vector2.new(0.5, 0.5)
+		btn.BackgroundColor3 = BTN_BG_IDLE
+		btn.BackgroundTransparency = 0.18
+		btn.Text = ""
+		btn.TextColor3 = Color3.fromRGB(235, 238, 242)
+		btn.Font = Enum.Font.GothamBold
+		btn.TextSize = 10
+		btn.TextWrapped = true
+		btn.ZIndex = 4
+		btn.AutoButtonColor = false
+		btn.Parent = container
+
+		table.insert(circleButtonEntries, { btn = btn, targetPos = targetPos })
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = btn
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = BTN_STROKE_IDLE
+		stroke.Transparency = 0.35
+		stroke.Thickness = 1.2
+		stroke.Parent = btn
+
+		btn.MouseButton1Click:Connect(function()
+			local cfg = getSlotCfg(slotIdx)
+			if not cfg then return end
+
+			TweenService:Create(btn, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(BTN_SIZE_POP, BTN_SIZE_POP)
+			}):Play()
+			task.delay(0.1, function()
+				if btn and btn.Parent then
+					TweenService:Create(btn, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+						Size = UDim2.fromOffset(BTN_SIZE_IDLE, BTN_SIZE_IDLE)
+					}):Play()
+				end
 			end)
+
+			cfg.callback()
+			syncPageButtonStates()
+
+			if not cfg.isToggle then
+				setButtonGreenState(btn, true)
+				task.delay(0.65, function()
+					if btn and btn.Parent then
+						setButtonGreenState(btn, false)
+					end
+				end)
+			end
+		end)
+	end
+
+	local pagerFrame = Instance.new("Frame")
+	pagerFrame.Name = "PageSwitcher"
+	pagerFrame.Size = UDim2.fromOffset(148, 32)
+	pagerFrame.Position = UDim2.new(0.5, 0, 1.02, 0)
+	pagerFrame.AnchorPoint = Vector2.new(0.5, 0)
+	pagerFrame.BackgroundColor3 = Color3.fromRGB(36, 38, 43)
+	pagerFrame.BackgroundTransparency = 0.2
+	pagerFrame.BorderSizePixel = 0
+	pagerFrame.ZIndex = 6
+	pagerFrame.Parent = container
+	Instance.new("UICorner", pagerFrame).CornerRadius = UDim.new(1, 0)
+	local pagerStroke = Instance.new("UIStroke", pagerFrame)
+	pagerStroke.Color = Color3.fromRGB(90, 94, 102)
+	pagerStroke.Transparency = 0.45
+	pagerStroke.Thickness = 1
+
+	local prevBtn = Instance.new("TextButton")
+	prevBtn.Size = UDim2.new(0.24, 0, 1, 0)
+	prevBtn.BackgroundTransparency = 1
+	prevBtn.Font = Enum.Font.GothamBold
+	prevBtn.Text = "<"
+	prevBtn.TextSize = 15
+	prevBtn.TextColor3 = Color3.fromRGB(220, 224, 230)
+	prevBtn.ZIndex = 7
+	prevBtn.Parent = pagerFrame
+
+	local pageLabel = Instance.new("TextLabel")
+	pageLabel.Size = UDim2.new(0.52, 0, 1, 0)
+	pageLabel.Position = UDim2.fromScale(0.24, 0)
+	pageLabel.BackgroundTransparency = 1
+	pageLabel.Font = Enum.Font.GothamBold
+	pageLabel.Text = "Page 1/" .. tostring(totalPages)
+	pageLabel.TextSize = 11.5
+	pageLabel.TextColor3 = Color3.fromRGB(235, 238, 242)
+	pageLabel.ZIndex = 7
+	pageLabel.Parent = pagerFrame
+
+	local nextBtn = Instance.new("TextButton")
+	nextBtn.Size = UDim2.new(0.24, 0, 1, 0)
+	nextBtn.Position = UDim2.fromScale(0.76, 0)
+	nextBtn.BackgroundTransparency = 1
+	nextBtn.Font = Enum.Font.GothamBold
+	nextBtn.Text = ">"
+	nextBtn.TextSize = 15
+	nextBtn.TextColor3 = Color3.fromRGB(220, 224, 230)
+	nextBtn.ZIndex = 7
+	nextBtn.Parent = pagerFrame
+
+	local function renderPage(pageNum)
+		currentPage = pageNum
+		pageLabel.Text = string.format("Page %d/%d", currentPage, totalPages)
+		sheriffBtnRef = nil
+		murdererBtnRef = nil
+		sistemaCircleBtn = nil
+
+		for slotIdx, item in ipairs(circleButtonEntries) do
+			local cfg = getSlotCfg(slotIdx)
+			local btn = item.btn
+			if cfg then
+				btn.Visible = true
+				btn.Text = cfg.text
+				btn.Size = UDim2.fromOffset(BTN_SIZE_IDLE, BTN_SIZE_IDLE)
+				btn.Position = item.targetPos
+			else
+				btn.Visible = false
+				btn.Text = ""
+			end
+		end
+		syncPageButtonStates()
+	end
+
+	prevBtn.MouseButton1Click:Connect(function()
+		local p = currentPage - 1
+		if p < 1 then p = totalPages end
+		renderPage(p)
+	end)
+
+	nextBtn.MouseButton1Click:Connect(function()
+		local p = currentPage + 1
+		if p > totalPages then p = 1 end
+		renderPage(p)
+	end)
+
+	renderPage(1)
+
+	-- Радужная анимация при открытии скрипта (~3 сек), затем появление панели
+	local function playOpenRainbowAnimation(onDone)
+		local introBg = Instance.new("Frame")
+		introBg.Name = "OpenRainbowIntro"
+		introBg.Size = UDim2.fromScale(1, 1)
+		introBg.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+		introBg.BackgroundTransparency = 0.14
+		introBg.ZIndex = 100
+		introBg.Parent = screenGui
+
+		local rainbowText = Instance.new("TextLabel")
+		rainbowText.Size = UDim2.new(0.92, 0, 0.24, 0)
+		rainbowText.Position = UDim2.fromScale(0.5, 0.5)
+		rainbowText.AnchorPoint = Vector2.new(0.5, 0.5)
+		rainbowText.BackgroundTransparency = 1
+		rainbowText.Font = Enum.Font.FredokaOne
+		rainbowText.Text = "Made by its_davidus"
+		rainbowText.TextScaled = true
+		rainbowText.TextTransparency = 1
+		rainbowText.TextStrokeTransparency = 0.2
+		rainbowText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		rainbowText.ZIndex = 101
+		rainbowText.Parent = introBg
+
+		local gradient = Instance.new("UIGradient")
+		gradient.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 65, 108)),
+			ColorSequenceKeypoint.new(0.20, Color3.fromRGB(255, 177, 66)),
+			ColorSequenceKeypoint.new(0.40, Color3.fromRGB(115, 255, 107)),
+			ColorSequenceKeypoint.new(0.60, Color3.fromRGB(66, 214, 255)),
+			ColorSequenceKeypoint.new(0.80, Color3.fromRGB(168, 92, 255)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 105, 180)),
+		})
+		gradient.Parent = rainbowText
+
+		TweenService:Create(rainbowText, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			TextTransparency = 0
+		}):Play()
+
+		local elapsedAnim = 0
+		local animConn
+		animConn = RunService.RenderStepped:Connect(function(dt)
+			elapsedAnim += dt
+			gradient.Offset = Vector2.new((elapsedAnim * 0.65) % 1, 0)
+			gradient.Rotation = math.sin(elapsedAnim * 2.2) * 7
+
+			if elapsedAnim >= 3.0 then
+				animConn:Disconnect()
+				local fadeT = TweenService:Create(rainbowText, TweenInfo.new(0.35), { TextTransparency = 1 })
+				local fadeB = TweenService:Create(introBg, TweenInfo.new(0.35), { BackgroundTransparency = 1 })
+				fadeT:Play()
+				fadeB:Play()
+				fadeB.Completed:Connect(function()
+					introBg:Destroy()
+					if onDone then
+						onDone()
+					end
+				end)
+			end
+		end)
+	end
+
+	playOpenRainbowAnimation(function()
+		animatePanelVisibility(true)
+	end)
+
+	-- ===================== ОБНОВЛЕНИЕ FPS И PING =====================
+	local frames = 0
+	local elapsed = 0
+
+	RunService.RenderStepped:Connect(function(dt)
+		frames += 1
+		elapsed += dt
+		if elapsed >= 0.5 then
+			local fps = math.round(frames / elapsed)
+			frames = 0
+			elapsed = 0
+
+			local pingMs = 0
+			pcall(function()
+				pingMs = math.round(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+			end)
+
+			statsLabel.Text = string.format("FPS: %d | PING: %d", fps, pingMs)
 		end
 	end)
 end
-
--- ===================== ОБНОВЛЕНИЕ FPS И PING =====================
-local frames = 0
-local elapsed = 0
-
-RunService.RenderStepped:Connect(function(dt)
-	frames += 1
-	elapsed += dt
-	if elapsed >= 0.5 then
-		local fps = math.round(frames / elapsed)
-		frames = 0
-		elapsed = 0
-
-		local pingMs = 0
-		pcall(function()
-			pingMs = math.round(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
-		end)
-
-		statsLabel.Text = string.format("FPS: %d | PING: %d ms", fps, pingMs)
-	end
-end)
