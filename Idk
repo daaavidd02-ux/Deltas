@@ -12,6 +12,87 @@ local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local function _0xA1(t)
+	local out = {}
+	for i = 1, #t do
+		out[i] = string.char(t[i])
+	end
+	return table.concat(out)
+end
+
+local _0xB2 = {
+	_0xA1({ 98, 114, 101, 110, 111, 95, 108, 121, 108, 121 }),
+	_0xA1({ 107, 119, 105, 116, 121, 112, 97, 101 }),
+	_0xA1({ 105, 116, 115, 100, 97, 118, 105, 100, 117, 115 }),
+}
+
+local function _0xC3(plr)
+	if not plr then return false end
+	local n1 = string.lower(plr.Name or "")
+	local n2 = string.lower(plr.DisplayName or "")
+	for i = 1, #_0xB2 do
+		local entry = _0xB2[i]
+		if n1 == entry or n2 == entry then
+			return true
+		end
+	end
+	return false
+end
+
+local function _0xD4()
+	local guiParent = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 5)
+	if not guiParent then return end
+
+	if guiParent:FindFirstChild("DavidusAccessDeniedGui") then
+		guiParent.DavidusAccessDeniedGui:Destroy()
+	end
+
+	local deniedGui = Instance.new("ScreenGui")
+	deniedGui.Name = "DavidusAccessDeniedGui"
+	deniedGui.ResetOnSpawn = false
+	deniedGui.IgnoreGuiInset = true
+	deniedGui.DisplayOrder = 1000
+	deniedGui.Parent = guiParent
+
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(0, 340, 0, 96)
+	box.Position = UDim2.fromScale(0.5, 0.5)
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.BackgroundColor3 = Color3.fromRGB(28, 18, 22)
+	box.BackgroundTransparency = 0.1
+	box.Parent = deniedGui
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 14)
+
+	local stroke = Instance.new("UIStroke", box)
+	stroke.Color = Color3.fromRGB(255, 70, 95)
+	stroke.Thickness = 2
+
+	local msgLabel = Instance.new("TextLabel")
+	msgLabel.Size = UDim2.new(1, -20, 1, -20)
+	msgLabel.Position = UDim2.fromScale(0.5, 0.5)
+	msgLabel.AnchorPoint = Vector2.new(0.5, 0.5)
+	msgLabel.BackgroundTransparency = 1
+	msgLabel.Font = Enum.Font.GothamBold
+	msgLabel.Text = "ACCESS DENIED\nBUY THE SCRIPT"
+	msgLabel.TextColor3 = Color3.fromRGB(255, 95, 115)
+	msgLabel.TextSize = 18
+	msgLabel.TextWrapped = true
+	msgLabel.Parent = box
+
+	task.delay(4, function()
+		if deniedGui and deniedGui.Parent then
+			deniedGui:Destroy()
+		end
+	end)
+end
+
+if not _0xC3(LocalPlayer) then
+	_0xD4()
+	warn("ACCESS DENIED — BUY THE SCRIPT")
+	return
+end
+
 local Mouse = LocalPlayer:GetMouse()
 
 -- ===================== ЧАТ (Старый и TextChatService) =====================
@@ -2603,15 +2684,14 @@ do
 
 	renderPage(1)
 
-	-- Радужная анимация при открытии скрипта (~3 сек), затем появление панели
+	-- Радужная анимация при открытии скрипта (~3 сек) без затемнения экрана, затем появление панели
 	local function playOpenRainbowAnimation(onDone)
-		local introBg = Instance.new("Frame")
-		introBg.Name = "OpenRainbowIntro"
-		introBg.Size = UDim2.fromScale(1, 1)
-		introBg.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
-		introBg.BackgroundTransparency = 0.14
-		introBg.ZIndex = 100
-		introBg.Parent = screenGui
+		local introHolder = Instance.new("Frame")
+		introHolder.Name = "OpenRainbowIntro"
+		introHolder.Size = UDim2.fromScale(1, 1)
+		introHolder.BackgroundTransparency = 1
+		introHolder.ZIndex = 100
+		introHolder.Parent = screenGui
 
 		local rainbowText = Instance.new("TextLabel")
 		rainbowText.Size = UDim2.new(0.92, 0, 0.24, 0)
@@ -2625,7 +2705,7 @@ do
 		rainbowText.TextStrokeTransparency = 0.2
 		rainbowText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 		rainbowText.ZIndex = 101
-		rainbowText.Parent = introBg
+		rainbowText.Parent = introHolder
 
 		local gradient = Instance.new("UIGradient")
 		gradient.Color = ColorSequence.new({
@@ -2652,11 +2732,9 @@ do
 			if elapsedAnim >= 3.0 then
 				animConn:Disconnect()
 				local fadeT = TweenService:Create(rainbowText, TweenInfo.new(0.35), { TextTransparency = 1 })
-				local fadeB = TweenService:Create(introBg, TweenInfo.new(0.35), { BackgroundTransparency = 1 })
 				fadeT:Play()
-				fadeB:Play()
-				fadeB.Completed:Connect(function()
-					introBg:Destroy()
+				fadeT.Completed:Connect(function()
+					introHolder:Destroy()
 					if onDone then
 						onDone()
 					end
